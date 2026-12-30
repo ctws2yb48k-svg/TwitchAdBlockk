@@ -1,0 +1,61 @@
+name: Build Modified Twitch IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: 'Direct download URL to decrypted Twitch .ipa'
+        required: true
+        type: string
+      tweak_url:
+        description: 'Direct download URL to tweak (.deb or .dylib)'
+        required: true
+        type: string
+      app_name:
+        description: 'Custom App Name (leave blank to keep Twitch)'
+        required: false
+        default: 'Twitch'
+        type: string
+      remove_extensions:
+        description: 'Remove app extensions (helps with free Apple ID 3-app/10-ID limits)'
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  patch-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Install cyan (pyzule-rw)
+        run: |
+          pip3 install --force-reinstall https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
+
+      - name: Download Decrypted Twitch IPA and Tweak
+        run: |
+          mkdir -p work
+          curl -L "${{ inputs.ipa_url }}" -o work/Twitch.ipa
+          # Preserve original filename/extension (.deb or .dylib) for the tweak
+          cd work && curl -L -O -J "${{ inputs.tweak_url }}"
+
+      - name: Inject Tweak into IPA
+        run: |
+          TWEAK_FILE=$(ls work/ | grep -E '\.(deb|dylib)$' | head -n 1)
+          EXTRA_FLAGS=""
+          
+          if [ "${{ inputs.remove_extensions }}" = "true" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS -e"
+          fi
+          
+          if [ -n "${{ inputs.app_name }}" ] && [ "${{ inputs.app_name }}" != "Twitch" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS -n '${{ inputs.app_name }}'"
+          fi
+
+          # Inject tweak (-f), remove UISupportedDevices (-u), fakesign (-s)
+          eval cyan -i work/Twitch.ipa -o Twitch-Modified.ipa -f "work/$TWEAK_FILE" -u -s $EXTRA_FLAGS
+
+      - name: Upload Modified IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Twitch-Modified-IPA
+          path: Twitch-Modified.ipa
